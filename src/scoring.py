@@ -15,6 +15,15 @@ WEIGHTS = {
     "family": .18, "context": .06, "performance": .10,
     "gender": .05, "budget": .05,
 }
+# Équivalent des blocs de compétences de l'énoncé pour le domaine des parfums.
+# Chaque bloc disponible a un poids égal dans le score de couverture. Genre et
+# budget sont des filtres pratiques, pas des caractéristiques olfactives.
+COVERAGE_BLOCKS = {
+    "olfactory": ("profile", "family"),
+    "ambience": ("description",),
+    "usage": ("occasion", "context"),
+    "performance": ("performance",),
+}
 
 SEASONS = {
     "printemps": "spring", "spring": "spring", "ete": "summer",
@@ -140,6 +149,23 @@ def cosine_number(value: object) -> float | None:
     return float(np.clip(number, -1, 1)) if number is not None else None
 
 
+def coverage(component: Mapping[str, float]) -> tuple[dict[str, float], float | None]:
+    """Agrège les blocs présents : somme(W_bloc × S_bloc) / somme(W_bloc).
+
+    Les quatre blocs ont ici W_bloc=1. À l'intérieur d'un bloc, les critères
+    présents sont combinés avec les poids du score de classement. Un critère
+    indisponible (notamment une description NaN) ne devient jamais un zéro.
+    """
+    blocks = {}
+    for block, criteria in COVERAGE_BLOCKS.items():
+        active = [name for name in criteria if name in component]
+        if active:
+            denominator = sum(WEIGHTS[name] for name in active)
+            blocks[block] = sum(WEIGHTS[name] * component[name] for name in active) / denominator
+    score = 100 * sum(blocks.values()) / len(blocks) if blocks else None
+    return blocks, score
+
+
 def score_catalog(catalogue: pd.DataFrame, user_input: Mapping, nlp: Mapping) -> dict:
     """Joint par PerfumeID, applique les filtres et classe les parfums.
 
@@ -218,10 +244,15 @@ def score_catalog(catalogue: pd.DataFrame, user_input: Mapping, nlp: Mapping) ->
         denom = sum(WEIGHTS[name] for name in component)
         weights = {name: WEIGHTS[name] / denom for name in component}
         contributions = {name: 100 * weights[name] * value for name, value in component.items()}
+        coverage_blocks, coverage_score = coverage(component)
         ranking.append({
             "_index": idx, "perfume_id": ids[idx], "name": str(row["Name"]),
             "brand": str(row["Brand"]), "family": family,
             "score": round(sum(contributions.values()), 2),
+            "coverage_score": round(coverage_score, 2) if coverage_score is not None else None,
+            "coverage_blocks": {name: round(value, 4) for name, value in coverage_blocks.items()},
+            "coverage_evaluated_blocks": len(coverage_blocks),
+            "coverage_total_blocks": len(COVERAGE_BLOCKS),
             "semantic_similarity": cosine_number(sims.at[idx, "sim_profile"]),
             "profile_similarity": cosine_number(sims.at[idx, "sim_profile"]),
             "description_similarity": optional_number(sims.at[idx, "sim_description"]),
