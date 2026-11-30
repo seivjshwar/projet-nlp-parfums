@@ -1,18 +1,30 @@
 """
 Interface Streamlit - Recommandation de parfums
 Lancer depuis la racine du projet :  streamlit run app.py
-Dépendances :  pip install streamlit plotly pandas
+Dépendances :  pip install streamlit plotly
 
 Contrat d'interface :
   - app.py produit `user_input` (Format 1) -> lu par nlp_engine.py / scoring.py
-  - scoring.py produit `results` (Format 2) -> lu par app.py / visualizations.py
+  - recommender.py produit `results` (Format 2) -> lu par app.py / visualizations.py
 """
 import os
 import random
 
-import pandas as pd
 import streamlit as st
 
+# ----------------------------------------------------------------------
+# BRANCHEMENT DES MODULES DU GROUPE  (adapter les noms ici si besoin)
+# ----------------------------------------------------------------------
+try:
+    # PR #7 : src/recommender.py expose  recommend(user_input) -> results
+    from src.recommender import recommend
+    SCORING_DISPONIBLE = True
+    ERREUR_IMPORT = ""
+except ImportError as e:
+    SCORING_DISPONIBLE = False
+    ERREUR_IMPORT = str(e)
+
+from src.storage import enregistrer_reponse
 from src.visualizations import plot_family_radar, plot_top3_breakdown
 
 # ----------------------------------------------------------------------
@@ -23,125 +35,16 @@ FAMILLES = [
     "Fruity", "Amber & Spicy", "Sweet & Gourmand", "Leather & Powdery",
 ]
 GENRES = {"Tous": "all", "Femme": "female", "Homme": "male", "Unisexe": "unisex"}
+# A VERIFIER avec le groupe : la 3e tranche est une hypothèse
 BUDGETS = ["€ (< 60€)", "€€ (60-150€)", "€€€ (> 150€)"]
 MOMENTS = ["Day", "Evening / Night", "Day & Night"]
 SAISONS = ["Spring", "Summer", "Autumn", "Winter"]
-
-# ----------------------------------------------------------------------
-# BRANCHEMENT DES MODULES DU GROUPE
-# ----------------------------------------------------------------------
-try:
-    from src.nlp_engine import get_catalogue
-    from src.recommender import recommend
-    PIPELINE_DISPONIBLE = True
-except ImportError:
-    PIPELINE_DISPONIBLE = False
-
-
-def _split_notes(row: pd.Series) -> tuple[str, str, str]:
-    """Extrait Tête / Cœur / Fond depuis OlfactoryNotes si les colonnes séparées n'existent pas."""
-    top = str(row.get("TopNotes") or "").strip()
-    heart = str(row.get("HeartNotes") or row.get("MiddleNotes") or "").strip()
-    base = str(row.get("BaseNotes") or "").strip()
-    if any((top, heart, base)):
-        return top or "—", heart or "—", base or "—"
-
-    raw = str(row.get("OlfactoryNotes") or "")
-    parts = [p.strip() for p in raw.split("|")]
-    return (
-        parts[0] if len(parts) > 0 and parts[0] else "—",
-        parts[1] if len(parts) > 1 and parts[1] else "—",
-        parts[2] if len(parts) > 2 and parts[2] else "—",
-    )
-
-
-def adapter_resultats_app(raw_res: dict, catalogue: pd.DataFrame) -> dict:
-    """Convertit la sortie de src.recommender.recommend() vers le format attendu par app.py."""
-    fam_scaled = raw_res.get("family_similarities_scaled") or {}
-    fam_raw = raw_res.get("family_scores") or {}
-    family_scores = {
-        f: (0.0 if pd.isna(fam_scaled.get(f)) else float(fam_scaled[f]))
-        for f in FAMILLES
-    }
-    if all(v == 0.0 for v in family_scores.values()) and fam_raw:
-        family_scores = {
-            f: (0.0 if pd.isna(fam_raw.get(f)) else float(fam_raw[f]))
-            for f in FAMILLES
-        }
-
-    catalogue_reset = catalogue.reset_index(drop=True)
-    id_to_row = {
-        str(pid): row
-        for pid, row in zip(catalogue_reset["PerfumeID"].astype(str), catalogue_reset.itertuples(index=False))
-    }
-
-    top_3 = []
-    for rec in raw_res.get("recommendations", [])[:3]:
-        pid = str(rec.get("perfume_id") or "")
-        if pid in id_to_row:
-            row = pd.Series(id_to_row[pid]._asdict())
-        elif "_index" in rec and 0 <= int(rec["_index"]) < len(catalogue_reset):
-            row = catalogue_reset.iloc[int(rec["_index"])]
-        else:
-            row = pd.Series(dtype=object)
-
-        top_notes, heart_notes, base_notes = _split_notes(row)
-        contrib = rec.get("contributions", {})
-
-        breakdown = {
-            "semantic": round(float(contrib.get("profile", 0.0) + contrib.get("description", 0.0)) / 100.0, 3),
-            "family": round(float(contrib.get("family", 0.0)) / 100.0, 3),
-            "occasion": round(float(contrib.get("occasion", 0.0) + contrib.get("context", 0.0)) / 100.0, 3),
-            "intensity": round(
-                float(contrib.get("performance", 0.0) + contrib.get("gender", 0.0) + contrib.get("budget", 0.0)) / 100.0,
-                3,
-            ),
-        }
-
-        moment_txt = str(row.get("BestMoment") or "").strip()
-        seasons_txt = str(row.get("BestSeasons") or "").strip()
-        occasion_label = (
-            f"{moment_txt} ({seasons_txt})" if moment_txt and seasons_txt
-            else (moment_txt or seasons_txt or "—")
-        )
-
-        longevity_val = row.get("Longevity")
-        sillage_val = row.get("Sillage")
-        rating_val = row.get("Rating")
-
-        top_3.append({
-            "PerfumeID": pid,
-            "Name": rec.get("name") or str(row.get("Name") or ""),
-            "Brand": rec.get("brand") or str(row.get("Brand") or ""),
-            "Family": rec.get("family") or str(row.get("Family") or ""),
-            "Budget": str(row.get("Budget") or "—"),
-            "TopNotes": top_notes,
-            "HeartNotes": heart_notes,
-            "BaseNotes": base_notes,
-            "Occasion": occasion_label,
-            "Longevity": round(float(longevity_val), 1) if pd.notna(longevity_val) else "—",
-            "Sillage": round(float(sillage_val), 1) if pd.notna(sillage_val) else "—",
-            "Rating": round(float(rating_val), 2) if pd.notna(rating_val) else "—",
-            "final_score": float(rec.get("score", 0.0)) / 100.0,
-            "breakdown": breakdown,
-            "explanation": rec.get("explanation") or f"Score relatif : {rec.get('score', 0):.1f}/100.",
-        })
-
-    return {"family_scores": family_scores, "top_3": top_3}
-
-
-def executer_pipeline(user_input: dict) -> dict:
-    catalogue, _ = get_catalogue()
-    raw_res = recommend(user_input, top_k=3, catalogue=catalogue)
-    return adapter_resultats_app(raw_res, catalogue)
 
 # ----------------------------------------------------------------------
 # Thème : crème, café, caramel
 # ----------------------------------------------------------------------
 BROWN_DARK, BROWN, CARAMEL, SAND, COPPER = "#3E2A1E", "#6F4A35", "#B08B5E", "#E3D5BE", "#9C5B3F"
 TEXTE = "#4A3426"
-BARRES_COULEURS = [BROWN_DARK, CARAMEL, "#D9C7A8", COPPER]   # semantic, family, occasion, intensity
-BARRES_TEXTE = ["#FFFFFF", "#FFFFFF", BROWN_DARK, "#FFFFFF"]
 
 CONFIG_TOML = """[theme]
 base = "light"
@@ -167,7 +70,7 @@ CSS = """
 [data-testid="stHeader"] { background: transparent !important; }
 [data-testid="stAppDeployButton"] { display: none !important; }
 [data-testid="stHeader"] button, [data-testid="stHeader"] svg { color: var(--brown) !important; }
-.block-container { max-width: 1100px; padding-top: 2.5rem; padding-bottom: 4rem; }
+.block-container { max-width: 1450px; padding-top: 2.5rem; padding-bottom: 4rem; }
 
 /* ---------- Typographie ---------- */
 .stApp p, .stApp label, .stApp li, .stApp small, input, textarea, [data-baseweb="select"] * { font-family: 'Inter', sans-serif; }
@@ -261,9 +164,6 @@ def habiller_figure(fig, kind: str):
             radialaxis=dict(gridcolor=SAND, linecolor=SAND),
             angularaxis=dict(gridcolor=SAND, linecolor=SAND)))
     else:
-        for trace, couleur, txt in zip(fig.data, BARRES_COULEURS, BARRES_TEXTE):
-            trace.marker.color = couleur
-            trace.textfont = dict(color=txt)
         fig.update_xaxes(gridcolor=SAND, zerolinecolor=SAND)
     return fig
 
@@ -292,71 +192,228 @@ def verifier_theme():
 
 
 # ----------------------------------------------------------------------
-# Fallback : résultats factices si le pipeline n'est pas disponible
+# Libellés lisibles
+# ----------------------------------------------------------------------
+LIBELLES = {
+    # blocs de couverture
+    "olfactory": "Profil olfactif", "usage": "Usage (moment & saisons)", "performance": "Tenue & sillage",
+    # contributions au score
+    "profile": "Profil olfactif", "occasion": "Occasion", "context": "Contexte (moment & saison)",
+    "gender": "Genre", "budget": "Budget",
+}
+SAISONS_FR = {"spring": "Printemps", "summer": "Été", "autumn": "Automne", "winter": "Hiver"}
+MOMENTS_FR = {"day": "Jour", "night": "Soirée / nuit"}
+GENRES_FR = {"female": "Femme", "male": "Homme", "unisex": "Unisexe", "all": "Tous"}
+BUDGETS_FR = {1: "€ (< 60€)", 2: "€€ (60-150€)", 3: "€€€ (> 150€)"}
+
+
+def libelle(cle) -> str:
+    return LIBELLES.get(cle, str(cle).replace("_", " ").capitalize())
+
+
+def en_nombre(valeur):
+    """Convertit en float, ou None si impossible (None, texte...)."""
+    try:
+        return None if valeur is None else float(valeur)
+    except (TypeError, ValueError):
+        return None
+
+
+def clamp01(x: float) -> float:
+    return max(0.0, min(float(x), 1.0))
+
+
+def formater_profil(profil) -> str:
+    """Transforme profile_summary en liste markdown lisible (valeurs en français)."""
+    if not profil:
+        return ""
+    if isinstance(profil, str):
+        return profil
+    if isinstance(profil, (list, tuple)):
+        return "\n".join(f"- {x}" for x in profil)
+    if not isinstance(profil, dict):
+        return str(profil)
+
+    lignes = []
+    if profil.get("text"):
+        lignes.append(f"- **Description** : {profil['text']}")
+    if profil.get("mood"):
+        lignes.append(f"- **Ambiance** : {profil['mood']}")
+
+    familles = profil.get("families") or []
+    lignes.append("- **Familles olfactives** : " + (", ".join(map(str, familles)) if familles else "toutes (aucune préférence)"))
+
+    if profil.get("gender"):
+        lignes.append(f"- **Pour qui** : {GENRES_FR.get(profil['gender'], profil['gender'])}")
+
+    budgets = [BUDGETS_FR.get(b, str(b)) for b in (profil.get("budget") or [])]
+    if budgets:
+        lignes.append("- **Budget** : " + ", ".join(budgets))
+
+    moments = [MOMENTS_FR.get(m, str(m).title()) for m in (profil.get("moments") or [])]
+    if moments:
+        lignes.append("- **Moment** : " + ", ".join(moments))
+
+    saisons = profil.get("seasons") or []
+    if saisons:
+        texte = "toute l'année" if len(set(saisons)) >= 4 else ", ".join(SAISONS_FR.get(s, str(s).title()) for s in saisons)
+        lignes.append(f"- **Saisons** : {texte}")
+
+    tenue, sillage = en_nombre(profil.get("longevity")), en_nombre(profil.get("sillage"))
+    if tenue is not None:
+        lignes.append(f"- **Tenue souhaitée** : {tenue:g}/5")
+    if sillage is not None:
+        lignes.append(f"- **Sillage souhaité** : {sillage:g}/4")
+    return "\n".join(lignes)
+
+
+# ----------------------------------------------------------------------
+# Fallback : résultats factices (même structure que src/recommender.py)
 # ----------------------------------------------------------------------
 def mock_recommendations(user_input: dict) -> dict:
     rnd = random.Random(str(user_input))
-    family_scores = {f: round(rnd.uniform(0.3, 0.8), 2) for f in FAMILLES}
-    top_3 = []
+    poids = {"profile": .53, "occasion": .09, "context": .09, "performance": .15, "gender": .07, "budget": .07}
+    recommendations = []
     for i in range(3):
-        b = {
-            "semantic": round(rnd.uniform(0.25, 0.46), 2),
-            "family": round(rnd.uniform(0.05, 0.15), 2),
-            "occasion": round(rnd.uniform(0.05, 0.12), 2),
-            "intensity": round(rnd.uniform(0.05, 0.11), 2),
-        }
-        score = round(sum(b.values()), 2)
-        top_3.append({
-            "PerfumeID": f"P{i:03d}", "Name": f"Parfum exemple {i + 1}", "Brand": "Marque test",
-            "Family": rnd.choice(FAMILLES), "Budget": rnd.choice(BUDGETS),
-            "TopNotes": "bergamote, citron", "HeartNotes": "lavande, géranium",
-            "BaseNotes": "cèdre, musc", "Occasion": "Day (Spring, Summer)",
-            "Longevity": round(rnd.uniform(2, 5), 1), "Sillage": round(rnd.uniform(1, 4), 1),
-            "Rating": round(rnd.uniform(3.8, 4.6), 2), "final_score": score,
-            "breakdown": b,
-            "explanation": f"Recommandé à {score:.0%} : (données factices, pipeline non branché).",
+        contributions = {k: round(100 * w * rnd.uniform(0.6, 1.0), 2) for k, w in poids.items()}
+        score = round(sum(contributions.values()), 2)
+        if i == 2:   # cas « couverture non évaluable »
+            blocs, couverture = {}, None
+        else:
+            blocs = {"olfactory": round(rnd.uniform(.6, 1), 2), "usage": round(rnd.uniform(.6, 1), 2),
+                     "performance": round(rnd.uniform(.6, 1), 2)}
+            couverture = round(100 * sum(blocs.values()) / len(blocs), 2)
+        recommendations.append({
+            "perfume_id": f"P{i:03d}", "name": f"Parfum exemple {i + 1}", "brand": "Marque test",
+            "family": rnd.choice(FAMILLES), "score": score,
+            "coverage_score": couverture, "coverage_blocks": blocs,
+            "coverage_evaluated_blocks": len(blocs), "coverage_total_blocks": 4,
+            "contributions": contributions,
+            "explanation_parts": {"why": "Données factices : le moteur n'est pas branché.", "caveat": "Résultat de test." if i == 1 else ""},
+            "explanation": f"Parfum exemple {i + 1} — {score}/100",
         })
-    top_3.sort(key=lambda p: p["final_score"], reverse=True)
-    return {"family_scores": family_scores, "top_3": top_3}
+    recommendations.sort(key=lambda p: p["score"], reverse=True)
+    moments = {"Day": ["day"], "Evening / Night": ["night"], "Day & Night": ["day", "night"]}[user_input["moment"]]
+    profil = {
+        "families": user_input["families"], "seasons": [s.lower() for s in user_input["seasons"]],
+        "moments": moments, "gender": user_input["gender"],
+        "budget": [BUDGETS.index(b) + 1 for b in user_input["budget"]],
+        "longevity": float(user_input["longevity"]), "sillage": float(user_input["sillage"]),
+        "text": user_input["description_libre"], "mood": user_input["ambiance_emotionnelle"],
+    }
+    return {
+        "profile_summary": profil,
+        "family_scores": {f: round(rnd.uniform(0.3, 0.8), 2) for f in FAMILLES},
+        "scored_count": 75,
+        "recommendations": recommendations,
+    }
 
 
 # ----------------------------------------------------------------------
 # Affichage
 # ----------------------------------------------------------------------
-def afficher_carte(rang: int, p: dict):
-    with st.container(border=True):
-        st.subheader(f"N° {rang} · {p['Name']}")
-        st.caption(f"{p['Brand']} · {p['Family']} · {p['Budget']}")
-        st.progress(min(float(p["final_score"]), 1.0), text=f"Score final : {p['final_score']:.0%}")
-        c1, c2, c3 = st.columns(3)
-        c1.markdown(f"**Tête**  \n{p['TopNotes']}")
-        c2.markdown(f"**Cœur**  \n{p['HeartNotes']}")
-        c3.markdown(f"**Fond**  \n{p['BaseNotes']}")
-        m1, m2, m3, m4 = st.columns(4)
-        m1.metric("Tenue", f"{p['Longevity']}/5")
-        m2.metric("Sillage", f"{p['Sillage']}/4")
-        m3.metric("Note", f"{p['Rating']}/5")
-        m4.metric("Occasion", p["Occasion"])
+def afficher_couverture(p: dict):
+    """Score de couverture des préférences + détail par bloc."""
+    st.markdown("**Couverture de vos préférences**")
+    score = en_nombre(p.get("coverage_score"))
+    if score is None:
+        st.caption("Non évaluable : aucun bloc de préférences n'a pu être comparé à ce parfum.")
+        return
+
+    st.progress(clamp01(score / 100), text=f"{score:.1f} / 100")
+    evalues, total = p.get("coverage_evaluated_blocks"), p.get("coverage_total_blocks")
+    if evalues is not None and total:
+        st.caption(f"{evalues} bloc(s) évalué(s) sur {total}")
+
+    blocs = p.get("coverage_blocks")
+    if isinstance(blocs, dict) and blocs:
+        with st.expander("Détail par bloc"):
+            for cle, val in blocs.items():
+                valeur = en_nombre(val)
+                if valeur is None:
+                    st.caption(f"{libelle(cle)} : non évalué")
+                else:
+                    st.progress(clamp01(valeur), text=f"{libelle(cle)} : {valeur:.0%}")
+
+
+def afficher_explication(p: dict):
+    parties = p.get("explanation_parts") or {}
+    pourquoi, reserve = parties.get("why"), parties.get("caveat")
+    if pourquoi:
+        st.info(pourquoi)
+        if reserve:
+            st.caption(f"À noter : {reserve}")
+    elif p.get("explanation"):
         st.info(p["explanation"])
 
 
-def afficher_resultats(results: dict):
-    st.divider()
-    st.header("Vos recommandations")
+def afficher_carte(rang: int, p: dict):
+    with st.container(border=True):
+        st.subheader(f"N° {rang} · {p.get('name', '—')}")
+        st.caption(f"{p.get('brand', '—')} · {p.get('family', '—')}")
 
-    if not results["top_3"]:
-        st.warning("Aucun parfum ne correspond à ces filtres. Élargissez le budget, les saisons ou le genre.")
+        score = en_nombre(p.get("score"))
+        if score is not None:
+            st.progress(clamp01(score / 100), text=f"Score final : {score:.1f} / 100")
+
+        afficher_couverture(p)
+        afficher_explication(p)
+
+
+def afficher_resultats(results: dict):
+    recommandations = results.get("recommendations") or []
+    st.divider()
+
+    profil = formater_profil(results.get("profile_summary"))
+    if profil:
+        with st.container(border=True):
+            st.subheader("Synthèse de votre profil")
+            st.markdown(profil)
+
+    st.header("Vos recommandations")
+    if results.get("scored_count"):
+        st.caption(f"{results['scored_count']} parfums analysés pour votre profil")
+
+    if not recommandations:
+        st.warning("Aucune recommandation n'a pu être calculée pour ces critères.")
         return
 
-    for i, p in enumerate(results["top_3"], start=1):
+    for i, p in enumerate(recommandations, start=1):
         afficher_carte(i, p)
 
-    st.subheader("Pourquoi ces parfums ?")
-    col_radar, col_bar = st.columns(2)
-    with col_radar:
-        afficher_plotly(habiller_figure(plot_family_radar(results["family_scores"]), "radar"))
-    with col_bar:
-        afficher_plotly(habiller_figure(plot_top3_breakdown(results["top_3"]), "bars"))
+    # Les visualisations restent dans la fonction :
+    # elles utilisent les résultats de la recherche en cours.
+    family_scores = results.get("family_scores") or {}
+    barres_possibles = any(
+        isinstance(p, dict) and isinstance(p.get("contributions"), dict)
+        for p in recommandations
+    )
+
+    if family_scores or barres_possibles:
+        st.divider()
+        st.header("Pourquoi ces parfums ?")
+
+        # Radar centré dans la page.
+        if family_scores:
+            st.subheader("Votre profil olfactif")
+            col_gauche, col_centre, col_droite = st.columns([1, 2, 1])
+            with col_centre:
+                afficher_plotly(
+                    habiller_figure(
+                        plot_family_radar(family_scores),
+                        "radar"
+                    )
+                )
+
+        # Décomposition affichée sur toute la largeur disponible.
+        if barres_possibles:
+            st.subheader("Décomposition des scores")
+            afficher_plotly(
+                habiller_figure(
+                    plot_top3_breakdown(recommandations),
+                    "bars"
+                )
+            )
 
 
 # ----------------------------------------------------------------------
@@ -371,10 +428,16 @@ st.title("Parfum Match")
 st.markdown('<div class="sous-titre">Décrivez le parfum idéal, nous trouvons le vôtre.</div>', unsafe_allow_html=True)
 
 if os.path.exists("assets/banner.png"):
-    st.image("assets/banner.png")
+    col_gauche, col_centre, col_droite = st.columns([1, 5, 1])
 
-if not PIPELINE_DISPONIBLE:
-    st.warning("`src/recommender.py` ou `src/nlp_engine.py` introuvable : résultats factices affichés.")
+    with col_centre:
+        st.image(
+            "assets/banner.png",
+            use_container_width=True
+        )
+
+if not SCORING_DISPONIBLE:
+    st.warning(f"Moteur de recommandation indisponible ({ERREUR_IMPORT}) : résultats factices affichés pour tester l'interface.")
 
 with st.form("formulaire"):
     st.subheader("1. Dites-nous ce que vous cherchez")
@@ -420,12 +483,17 @@ if submit:
         st.error("Sélectionnez au moins un budget et une saison.")
     else:
         with st.spinner("Analyse en cours..."):
-            fn = executer_pipeline if PIPELINE_DISPONIBLE else mock_recommendations
-            try:
-                st.session_state["user_input"] = user_input
-                st.session_state["results"] = fn(user_input)
-            except ValueError as exc:
-                st.error(f"Impossible de calculer les recommandations : {exc}")
+            fn = recommend if SCORING_DISPONIBLE else mock_recommendations
+            results = fn(user_input)                      # --- Format 2 : results
+        st.session_state["user_input"] = user_input
+        st.session_state["results"] = results
+
+        # Enregistrement des réponses (data/user_responses.json)
+        try:
+            enregistrer_reponse(user_input, results)
+            st.toast("Vos réponses ont été enregistrées.", icon="✅")
+        except OSError as e:
+            st.warning(f"Les réponses n'ont pas pu être enregistrées : {e}")
 
 if "results" in st.session_state:
     afficher_resultats(st.session_state["results"])

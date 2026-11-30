@@ -1,0 +1,130 @@
+[
+  {
+    "id": "5bb5cbb9-07ad-4bef-8760-88ff0cd63d84",
+    "timestamp": "2026-11-30T15:50:30+00:00",
+    "user_input": {
+      "description_libre": "doux",
+      "ambiance_emotionnelle": "propre",
+      "families": [
+        "Woody",
+        "Floral"
+      ],
+      "gender": "female",
+      "budget": [
+        "€ (< 60€)"
+      ],
+      "moment": "Evening / Night",
+      "seasons": [
+        "Spring",
+        "Summer",
+        "Autumn",
+        "Winter"
+      ],
+      "longevity": 3,
+      "sillage": 2
+    },
+    "recommandations": [
+      {
+        "PerfumeID": null,
+        "Name": null,
+        "final_score": null,
+        "coverage_score": 68.52
+      },
+      {
+        "PerfumeID": null,
+        "Name": null,
+        "final_score": null,
+        "coverage_score": 64.73
+      },
+      {
+        "PerfumeID": null,
+        "Name": null,
+        "final_score": null,
+        "coverage_score": 60.93
+      }
+    ]
+  },
+  {
+    "id": "0e1824d9-a54c-48cd-b08e-45e4f4093407",
+    "timestamp": "2026-11-30T16:09:24+00:00",
+    "user_input": {
+      "description_libre": "parfum sucré caramel",
+      "ambiance_emotionnelle": "doux",
+      "families": [],
+      "gender": "female",
+      "budget": [
+        "€€ (60-150€)",
+        "€€€ (> 150€)"
+      ],
+      "moment": "Evening / Night",
+      "seasons": [
+        "Spring",
+        "Summer",
+        "Autumn",
+        "Winter"
+      ],
+      "longevity": 4,
+      "sillage": 2
+    },
+    "recommandations": [
+      {
+        "PerfumeID": null,
+        "Name": null,
+        "final_score": null,
+        "coverage_score": 89.09
+      },
+      {
+        "PerfumeID": null,
+        "Name": null,
+        "final_score": null,
+        "coverage_score": 87.79
+      },
+      {
+        "PerfumeID": null,
+        "Name": null,
+        "final_score": null,
+        "coverage_score": 88.63
+      }
+    ]
+  },
+  {
+    "id": "0317fa52-c63a-43cc-80b4-289f56337fb1",
+    "timestamp": "2026-11-30T16:20:34+00:00",
+    "user_input": {
+      "description_libre": "un parfum doux sucrée fleur",
+      "ambiance_emotionnelle": "confiant",
+      "families": [],
+      "gender": "female",
+      "budget": [
+        "€€€ (> 150€)"
+      ],
+      "moment": "Day & Night",
+      "seasons": [
+        "Spring",
+        "Summer"
+      ],
+      "longevity": 3,
+      "sillage": 2
+    },
+    "recommandations": [
+      {
+        "PerfumeID": null,
+        "Name": null,
+        "final_score": null,
+        "coverage_score": 86.43
+      },
+      {
+        "PerfumeID": null,
+        "Name": null,
+        "final_score": null,
+        "coverage_score": 80.48
+      },
+      {
+        "PerfumeID": null,
+        "Name": null,
+        "final_score": null,
+        "coverage_score": 81.35
+      }
+    ]
+  }
+]
