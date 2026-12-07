@@ -66,10 +66,10 @@ Poids et seuils dans `src/config.py`, à justifier dans `docs/methodologie.md`.
 
 | Membre | Rôle principal | Dossiers |
 |---|---|---|
-| Membre 1 — _à compléter_ | Référentiel parfums (≥ 50) & prétraitement | `data/reference/`, `src/preprocessing.py` |
-| Membre 2 — _à compléter_ | Embeddings & comparaison des modèles | `src/embeddings.py`, `notebooks/02_*` |
-| Membre 3 — _à compléter_ | Scoring, explications & bonus IA gén. | `src/scoring.py`, `src/explain.py` |
-| Membre 4 — _à compléter_ | Interface web & visualisations | `app/` |
+| Membre 1 — Valentine BOURY | Référentiel parfums (≥ 50) & prétraitement | `data/reference/`, `src/preprocessing.py` |
+| Membre 2 — Saifeddine SAYAH | Embeddings & comparaison des modèles | `src/embeddings.py`, `notebooks/02_*` |
+| Membre 3 — Ragulan URUTHIRAKUMARAN | Scoring, explications & bonus IA gén. | `src/scoring.py`, `src/explain.py` |
+| Membre 4 — Éloïse HENRY | Interface web & visualisations | `app/` |
 
 Tout le monde participe à la présentation finale (évaluation individuelle).
 
